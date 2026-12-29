@@ -1,4 +1,4 @@
-# Dumbo
+# Dumbo https://yanai-ai.github.io/Dumbo/
 
 A chess app that runs entirely in the browser. Play a bot rated anywhere from 100 to 2000, or one that adapts to you, on a 3D board you can restyle.
 
