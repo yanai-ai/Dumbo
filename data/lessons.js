@@ -20,7 +20,7 @@ export const LESSONS = [
         { kind: 'read', fen: '1k6/8/8/8/3Q4/8/8/2K5 w - - 0 1', arrows: ['d4d8', 'd4h4', 'd4a4', 'd4h8', 'd4a1', 'd4g1', 'd4a7', 'd4d1'], text: 'The queen moves like a rook and a bishop combined. She is the strongest piece, so bring her out with care.' },
         { kind: 'collect', fen: '8/8/8/8/8/k7/8/3QK3 w - - 0 1', piece: 'd1', targets: ['d5', 'g8', 'g2'], text: 'Bring the queen to each marked square. Three moves are enough.' }] },
       { id: 'knight', title: 'The knight', steps: [
-        { kind: 'read', fen: '4k3/8/8/8/3N4/8/8/4K3 w - - 0 1', arrows: ['d4b5', 'd4c6', 'd4e6', 'd4f5', 'd4f3', 'd4e2', 'd4c2', 'd4b3'], text: 'A knight goes two squares one way and one to the side. It is the only piece that can jump over others.' },
+        { kind: 'read', fen: '4k3/8/8/8/3N4/8/8/4K3 w - - 0 1', arrows: ['d4e6'], marks: ['b5', 'c6', 'e6', 'f5', 'f3', 'e2', 'c2', 'b3'], text: 'A knight goes two squares one way and one to the side. It is the only piece that can jump over others.' },
         { kind: 'collect', fen: '7k/8/8/8/8/8/PPP5/1N2K3 w - - 0 1', piece: 'b1', targets: ['c3', 'd5', 'f4'], text: 'Jump the knight out to each marked square.' }] },
       { id: 'king', title: 'The king and check', steps: [
         { kind: 'read', fen: '7k/8/8/8/3K4/8/8/8 w - - 0 1', arrows: ['d4d5', 'd4e5', 'd4e4', 'd4e3', 'd4d3', 'd4c3', 'd4c4', 'd4c5'], text: 'The king moves one square in any direction. He may never step onto a square the other side attacks.' },
