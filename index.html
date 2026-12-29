@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dumbo chess</title>
+  <meta name="description" content="Play chess against a bot from 100 to 2000, solve puzzles, take lessons and analyse games on a 3D board you can customise.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="vendor/fonts/federo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="vendor/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#panel">Skip to controls</a>
+  <header class="top">
+    <a class="brand" href="#/play" aria-label="Dumbo, home">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4.500a7.200 7.200 0 0 1 4.900 12.500h2.300a1.300 1.300 0 0 1 1.300 1.300v1.400a1.300 1.300 0 0 1-1.300 1.300h-2.900c.4 4.600 2.200 7.700 5.700 10H10c3.500-2.300 5.300-5.400 5.700-10h-2.900a1.300 1.300 0 0 1-1.300-1.300v-1.400a1.300 1.300 0 0 1 1.300-1.300h2.300A7.200 7.200 0 0 1 20 4.500ZM8.800 32.600h22.400a1.600 1.600 0 0 1 1.600 1.600v2.300H7.200v-2.300a1.600 1.600 0 0 1 1.600-1.600Z"/></svg>
+      <span>Dumbo</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#/play" data-section="play">Play</a>
+      <a href="#/learn" data-section="learn">Learn</a>
+      <a href="#/puzzles" data-section="puzzles">Puzzles</a>
+      <a href="#/engine" data-section="engine">Engine</a>
+      <a href="#/more" data-section="more">More</a>
+    </nav>
+    <button class="appearance-btn" id="appearance-btn" aria-expanded="false" aria-controls="appearance">Appearance</button>
+  </header>
+  <main class="shell">
+    <section class="stage" aria-label="Board">
+      <div class="strip" id="strip-top"></div>
+      <div class="board-row">
+        <div class="evalbar" id="evalbar" hidden role="img"><i></i><b></b></div>
+        <div class="board" id="board"></div>
+      </div>
+      <div class="strip" id="strip-bottom"></div>
+      <div class="stage-tools" id="stage-tools"></div>
+    </section>
+    <aside class="panel" id="panel" tabindex="-1"></aside>
+    <aside class="panel appearance" id="appearance" aria-label="Appearance" hidden></aside>
+  </main>
+  <div id="toast" role="status"></div>
+  <noscript>Dumbo needs JavaScript to run.</noscript>
+</body>
+</html>

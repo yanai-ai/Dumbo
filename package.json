@@ -1,0 +1,12 @@
+{
+  "name": "dumbo-chess",
+  "version": "1.0.0",
+  "description": "Play, learn and analyse chess in the browser with a customisable 3D board.",
+  "type": "module",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tools/check-content.mjs"
+  }
+}
