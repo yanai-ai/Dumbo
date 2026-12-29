@@ -32,7 +32,7 @@ All paths are relative, so it works from `username.github.io/repository`.
 
 ## What is in it
 
-**Play.** Choose a rating from 100 to 2000 in steps of 50, or Adaptive. Six opponents have different styles. Clocks, hints, take-backs and draw offers are included.
+**Play.** Choose a rating from 100 to 2000 in steps of 50, or Adaptive. Six opponents have different styles. Clocks, hints, take-backs, draw offers and premoves are included.
 
 **Game review.** After a game, Dumbo checks every move with Stockfish and shows:
 
@@ -42,15 +42,19 @@ All paths are relative, so it works from `username.github.io/repository`.
 - a graph of the game with its turning points
 - a chance to replay your mistakes and find the better move
 
+Games from chess.com, Lichess or anywhere else can be reviewed too: paste the PGN under More, Games and stats.
+
 **Learn.** Short lessons you play on the board, from how the rook moves to basic checkmates.
 
-**Puzzles.** 975 positions from real Lichess games, matched to your puzzle rating or filtered by theme.
+**Puzzles.** 975 positions from real Lichess games, matched to your puzzle rating or filtered by theme. The ones you miss are kept for another try. There are two timed modes: three minutes, or as far as you get before three misses.
 
 **Engine.** Stockfish analysis of any position, with several lines at once.
 
-**More.** Saved games and stats, an opening explorer, a board editor, and two players on one device.
+**More.** Saved games and stats, an opening explorer, a board editor, and two players on one device. You can save everything to a backup file and restore it in another browser.
 
-**Appearance.** Nine piece materials (wood, polished and brushed metal, plastic, gloss lacquer, clear and frosted glass, marble, ceramic), two piece shapes, board materials, interface themes, and a colour picker for every part. Switch between 3D and 2D at any time.
+**Appearance.** Nine piece materials (wood, polished and brushed metal, plastic, gloss lacquer, clear and frosted glass, marble, ceramic), two piece shapes, board materials, interface themes, and a colour picker for every part. Switch between 3D and 2D at any time. The 2D board has its own flat piece set, drawn for Dumbo, or can show pictures of your 3D set.
+
+**Offline.** After the first visit Dumbo opens without a connection, and most browsers can install it as an app.
 
 ## Controls
 
@@ -59,10 +63,13 @@ All paths are relative, so it works from `username.github.io/repository`.
 | Move | Drag a piece, or select it and then a marked square |
 | Draw an arrow | Right-click and drag |
 | Ring a square | Right-click it |
+| Premove | Move a piece while the bot is thinking; right-click or select elsewhere to cancel |
+| Castle | Move the king two squares, or onto the rook |
 | Change arrow colour | Hold Shift (red), Ctrl (green) or Alt (blue) |
 | Clear arrows | Left-click the board |
 | Turn the 3D camera | Drag an empty part of the board |
-| Step through moves | Left and right arrow keys |
+| Step through moves | Left and right arrow keys; Home and End for the first and last move |
+| Turn the board round | F |
 | Play by keyboard | Tab to the board, arrow keys to choose a square, Enter to pick up and place |
 
 ## How the ratings work
@@ -91,6 +98,8 @@ js/board/         shared board, 3D and 2D renderers, materials, looks
 js/engine.js      Stockfish worker wrapper
 js/bot.js         bot strength and personalities
 js/review.js      move grading and rating estimate
+js/pgn.js         reading games from other sites
+sw.js             offline copy; raise VERSION after changing anything in vendor/
 data/             lessons, openings, puzzles
 tools/            local server, content check, calibration
 vendor/           third-party code and fonts
