@@ -1,11 +1,12 @@
 // More: games and stats, openings, board editor and two-player mode.
 import { Chess, validateFen } from '../../vendor/chess/chess.js';
-import { games, profile, settings, clearAll } from '../store.js';
-import { h, svg, choice, toggle, toast, clamp, placement, legalMap, tryMove, START, SQUARES, NAMES, sleep } from '../util.js';
+import { games, profile, settings, clearAll, saveGame, exportAll, importAll } from '../store.js';
+import { readPgn } from '../pgn.js';
+import { h, svg, choice, toggle, toast, clamp, placement, legalMap, tryMove, START, SQUARES, NAMES, sleep, download } from '../util.js';
 import { backLink, moveList, navButtons, stepKeys, focusKept } from '../ui.js';
 import { openingList, findOpening, openingName, continuations } from '../../data/openings.js';
-import { reviewView } from './review.js';
-import { flatPiece } from '../board/board2d.js';
+import { reviewView, toPgn } from './review.js';
+import { flatPiece } from '../board/flat.js';
 import { playFrom, endsGame, startLocalGame, timePicker, playSetup, keepSetup } from './play.js';
 import { analysisEngine } from '../engine.js';
 
@@ -27,7 +28,7 @@ function menu() {
 }
 
 // ── Games and stats ─────────────────────────────────────────────────────────
-const outcome = (g) => (!g.you ? null : g.result === '1/2-1/2' ? 'Draw' : (g.result === '1-0') === (g.you === 'w') ? 'Won' : 'Lost');
+const outcome = (g) => (!g.you || g.result === '*' ? null : g.result === '1/2-1/2' ? 'Draw' : (g.result === '1-0') === (g.you === 'w') ? 'Won' : 'Lost');
 const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const score = (r) => r.replace('1/2-1/2', '½–½').replace('-', '–');
 
@@ -47,7 +48,7 @@ function ratingChart(list) {
 function gamesView() {
   stage.board.orient('w');
   stage.board.set({});
-  const mine = games.filter((g) => g.you);
+  const mine = games.filter((g) => g.you && !g.imported);
   const n = (o) => mine.filter((g) => outcome(g) === o).length;
   const rated = games.filter((g) => g.after).slice(0, 40).reverse();
   fill(h('div.scroll', backLink('#/more', 'More'), h('h1', 'Games and stats'),
@@ -58,11 +59,59 @@ function gamesView() {
     rated.length > 1 && h('section.stack', h('h3', 'Your rating over time'), ratingChart(rated)),
     games.length
       ? h('ul.list', games.map((g) => h('li', h('a', { href: `#/more/games/${g.id}` },
-        h('strong', g.you ? `${outcome(g)} against ${g.you === 'w' ? g.black : g.white}` : `${g.white} against ${g.black}`),
-        h('span.end', score(g.result)),
-        h('small', [g.bot && (g.adaptive ? `Adaptive, about ${g.bot}` : `Rated ${g.bot}`), `${Math.ceil(g.moves.length / 2)} moves`, g.you && g.review?.rating?.[g.you] && `played like ${g.review.rating[g.you]}`, day(g.date)].filter(Boolean).join(', '))))))
+        h('strong', outcome(g) ? `${outcome(g)} against ${g.you === 'w' ? g.black : g.white}` : `${g.white} against ${g.black}`),
+        h('span.end', g.result === '*' ? '' : score(g.result)),
+        h('small', [g.imported && 'Imported', g.bot && (g.adaptive ? `Adaptive, about ${g.bot}` : `Rated ${g.bot}`), `${Math.ceil(g.moves.length / 2)} moves`, g.you && g.review?.rating?.[g.you] && `played like ${g.review.rating[g.you]}`, day(g.date)].filter(Boolean).join(', '))))))
       : h('div.stack', h('p', 'No finished games yet.'), h('div.row', h('a.btn', { href: '#/play' }, 'Play a game'))),
+    importer(), backup(),
     (games.length > 0 || profile.puzzlesTried > 0) && eraser()));
+}
+
+/** Reads a chosen text file and hands its content on. */
+const filePicker = (label, accept, onread) => h('label.btn.grow.file', label, h('input.sr-only', { type: 'file', accept, onchange: async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) onread(await f.text());
+} }));
+
+/** Brings in a game played on another site, so it can be reviewed here. */
+function importer() {
+  let you = 'w';
+  const input = h('textarea', { placeholder: 'Paste the PGN of one game', spellcheck: 'false' });
+  const error = h('p', { role: 'alert', style: { color: 'var(--bad)' } });
+  const add = () => {
+    error.textContent = '';
+    try {
+      const { start, sans, headers: H } = readPgn(input.value);
+      const name = (v, d) => (v && v !== '?' ? v.slice(0, 40) : d), d = new Date((H.UTCDate || H.Date || '').replaceAll('.', '-'));
+      const elo = { w: +H.WhiteElo || undefined, b: +H.BlackElo || undefined };
+      const g = { id: `i${Date.now().toString(36)}`, date: Number.isNaN(+d) ? Date.now() : +d, start, moves: sans, white: name(H.White, 'White'), black: name(H.Black, 'Black'),
+        result: /^(1-0|0-1|1\/2-1\/2)$/.test(H.Result) ? H.Result : '*', reason: '', you: you === 'n' ? null : you, bot: null, imported: true, elo };
+      if (!saveGame(g)) throw new Error('full');
+      location.hash = `#/more/games/${g.id}`;
+    } catch (e) { error.textContent = e.message === 'full' ? 'This browser’s storage is full. Delete some games first.' : 'That could not be read as a PGN game. Copy the whole game, including its moves.'; }
+  };
+  return h('section.stack', h('h2', 'Review a game from another site'), h('p.muted', 'Chess.com and Lichess can both export a game as PGN.'),
+    h('label.field', h('span', 'Game'), input), error,
+    choice({ label: 'You played', options: [['w', 'White'], ['b', 'Black'], ['n', 'Neither']], value: you, onchange: (v) => { you = v; } }),
+    h('div.row', filePicker('Open a file', '.pgn,text/plain', (text) => { input.value = text; }), h('button.btn.grow', { onclick: add }, 'Import and review')));
+}
+
+function backup() {
+  const playable = (g) => { try { const c = new Chess(g.start); g.moves.forEach((m) => c.move(m)); return typeof g.id === 'string' && typeof g.result === 'string'; } catch { return false; } };
+  const box = h('div.row'), stamp = new Date().toISOString().slice(0, 10);
+  const buttons = () => box.replaceChildren(
+    h('button.btn.grow', { onclick: () => download(`dumbo-backup-${stamp}.json`, exportAll()) }, 'Save a backup'),
+    filePicker('Restore a backup', '.json,application/json', (text) => {
+      box.replaceChildren(h('p', { role: 'alert' }, 'Restoring replaces the games, ratings, progress and settings in this browser with the ones in the file.'),
+        h('button.btn.danger', { onclick: () => {
+          try { importAll(text, playable); location.hash = '#/more/games'; location.reload(); }
+          catch { toast('That file is not a Dumbo backup, or there is no room for it. Nothing was changed.'); buttons(); }
+        } }, 'Replace everything'), h('button.btn', { onclick: buttons }, 'Keep what I have'));
+    }),
+    games.length > 0 ? h('button.btn.grow', { onclick: () => download(`dumbo-games-${stamp}.pgn`, games.map(toPgn).join('\n\n')) }, 'Download all games') : '');
+  buttons();
+  return h('section.stack', h('h2', 'Keep your data safe'), h('p.muted', 'Everything is saved in this browser only, and clearing its site data erases it.'), box);
 }
 
 function eraser() {
@@ -150,7 +199,7 @@ function editorView() {
     edited = fenOf();
     const bad = problem(edited);
     stage.board.set({ fen: edited, onSquare: (sq) => { if (!tool || pos[sq] === tool) delete pos[sq]; else pos[sq] = tool; redraw(); } });
-    const tile = (p) => h('button', { 'aria-pressed': String(tool === p), 'aria-label': `${p[0] === 'w' ? 'White' : 'Black'} ${NAMES[p[1]]}`, onclick: () => { tool = p; redraw(); } }, flatPiece(p, settings));
+    const tile = (p) => h('button', { 'aria-pressed': String(tool === p), 'aria-label': `${p[0] === 'w' ? 'White' : 'Black'} ${NAMES[p[1]]}`, onclick: () => { tool = p; redraw(); } }, flatPiece(p));
     const setAll = (fen) => { pos = placement(fen); [, turn, castling] = fen.split(' '); redraw(); };
     fill(h('div.scroll', backLink('#/more', 'More'), h('h1', 'Board editor'),
       h('p.muted', 'Choose a piece, then select squares to place it. Select the same piece on the board again to remove it.'),

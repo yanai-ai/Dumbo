@@ -1,12 +1,13 @@
 // Play: set up a game, play it (against the bot or a second person) and finish it.
 import { Chess } from '../../vendor/chess/chess.js';
 import { settings, profile, saveProfile, saveGame, updateRating, loadCurrent, saveCurrent } from '../store.js';
-import { h, choice, toast, sleep, clamp, legalMap, tryMove, formatClock, other, placement, START, VALUES } from '../util.js';
+import { h, choice, toast, sleep, clamp, legalMap, tryMove, formatClock, other, placement, premoveMap, START, VALUES, NAMES } from '../util.js';
 import { moveList, navButtons, stepKeys, ratingDial } from '../ui.js';
 import { botEngine, analysisEngine } from '../engine.js';
 import { chooseMove, adaptiveRating, describeRating, PERSONALITIES } from '../bot.js';
-import { flatPiece } from '../board/board2d.js';
+import { flatPiece } from '../board/flat.js';
 import { sounds } from '../sound.js';
+import { openingName } from '../../data/openings.js';
 
 const TIMES = [['none', 'No clock'], ['1+0', '1 min'], ['3+2', '3 + 2'], ['5+0', '5 min'], ['10+0', '10 min'], ['15+10', '15 + 10'], ['30+0', '30 min'], ['custom', 'Custom']];
 const LEVELS = [[300, 'New to chess'], [700, 'Casual player'], [1200, 'Club player']];
@@ -16,7 +17,7 @@ const setup = Object.assign(
   profile.setup);
 const keep = (patch) => { Object.assign(setup, patch); profile.setup = { ...setup }; saveProfile(); };
 
-let panel, stage, match = null, chess = null, ply = 0, timer, job = {}, stopKeys, startFen = START, hintArrow = null, confirmResign = false;
+let panel, stage, match = null, chess = null, ply = 0, timer, job = {}, stopKeys, startFen = START, hintArrow = null, confirmResign = false, premove = null;
 
 export function parseTime(id = setup.time) {
   if (id === 'none') return null;
@@ -136,6 +137,7 @@ function tick() {
     const bare = !Object.values(placement(chess.fen())).some((p) => p[0] === other(c) && p[1] !== 'k');
     return bare ? finish('1/2-1/2', 'time ran out, but only a king was left') : finish(c === 'w' ? '0-1' : '1-0', 'on time');
   }
+  if (c === match.human && match.clocks.w + match.clocks.b && remaining(c) < 10000 && !match.warned) { match.warned = true; sounds.low(); }
   drawClocks();
 }
 
@@ -159,11 +161,13 @@ function apply(move) {
 }
 
 function humanMove(move) {
-  if (!apply(move) || match.result) return;
+  premove = null;
+  if (!apply(move)) return render(false);
+  if (match.result) return;
   if (match.mode === 'bot') botTurn();
   else if (match.flip) {
     const now = match.id;
-    setTimeout(() => { if (match?.id === now && !match.result) stage.board.orient(chess.turn()); }, settings.speed + 350);
+    setTimeout(() => { if (match?.id === now && !match.result && !panel.dataset.away) stage.board.orient(chess.turn()); }, settings.speed + 350);
   }
 }
 
@@ -180,6 +184,10 @@ async function botTurn() {
     match.scores.push(score);
     match.used.push(rating);
     apply(move);
+    if (!premove || match.result) return;
+    // Let the reply land before the premove answers it.
+    await sleep(settings.speed + 60);
+    if (ticket === job && premove && !match.result) humanMove({ ...premove, promotion: 'q' });
   } catch (err) {
     if (ticket !== job) return;
     console.error(err);
@@ -190,6 +198,7 @@ async function botTurn() {
 
 function cancel() {
   job = {};
+  premove = null;
   clearInterval(timer);
 }
 
@@ -210,7 +219,7 @@ function finish(result, reason, moved = false) {
       g.after = profile.rating;
     }
   }
-  saveGame(g);
+  if (!saveGame(g)) toast('This browser’s storage is full, so the game was not saved.');
   saveCurrent(null);
   if (stage && panel.isConnected && !panel.dataset.away) { render(moved); setTimeout(() => sounds.end(), 250); }
 }
@@ -226,7 +235,7 @@ function record() {
     you: match.human, bot: match.mode === 'bot' ? Math.round(match.rating) : null, adaptive: !!match.adaptive };
 }
 function persist() {
-  const { since, error, ...m } = match;
+  const { since, error, warned, ...m } = match;
   saveCurrent({ ...m, moves: chess.history() });
 }
 
@@ -273,13 +282,20 @@ function drawClocks() {
 }
 
 function taken(color) {
+  const names = [];
   const count = (fen, c) => Object.values(placement(fen)).filter((p) => p[0] === c).reduce((m, p) => { m[p[1]] = (m[p[1]] || 0) + 1; return m; }, {});
   const foe = other(color), a = count(match.start, foe), b = count(chess.fen(), foe);
   const out = [];
-  for (const t of 'qrbnp') for (let i = 0; i < (a[t] || 0) - (b[t] || 0); i++) out.push(flatPiece(foe + t, settings));
+  for (const t of 'qrbnp') {
+    const n = (a[t] || 0) - (b[t] || 0);
+    if (n < 1) continue;
+    out.push(h('span.kind', Array.from({ length: n }, () => flatPiece(foe + t))));
+    names.push(n > 1 ? `${n} ${NAMES[t]}s` : NAMES[t]);
+  }
   const total = (c) => Object.entries(count(chess.fen(), c)).reduce((s, [t, n]) => s + VALUES[t] * n, 0);
   const lead = total(color) - total(foe);
-  return h('div.taken', { 'aria-label': lead > 0 ? `Ahead by ${lead}` : null }, out, lead > 0 && h('span', `+${lead}`));
+  if (!names.length && lead <= 0) return null;
+  return h('div.taken', { role: 'img', 'aria-label': `${names.length ? `Captured: ${names.join(', ')}. ` : ''}${lead > 0 ? `Ahead by ${lead}.` : ''}` }, out, lead > 0 && h('span', `+${lead}`));
 }
 
 function strip(color) {
@@ -297,7 +313,9 @@ function boardState() {
   if (!live) { c = new Chess(match.start); for (const m of moves.slice(0, ply)) c.move(m.san); }
   const last = moves[ply - 1];
   const myTurn = live && !match.result && (match.mode === 'local' || chess.turn() === match.human);
-  return { fen: c.fen(), last: last && [last.from, last.to], check: c.inCheck(), legal: myTurn ? legalMap(chess) : null, onMove: humanMove, arrows: live ? hintArrow : null };
+  return { fen: c.fen(), last: last && [last.from, last.to], check: c.inCheck(), legal: myTurn ? legalMap(chess) : null, onMove: humanMove,
+    premoves: live && settings.premoves && botToMove() && !match.error ? premoveMap(c.fen(), match.human) : null, premove: live && premove ? [premove.from, premove.to] : null, onPremove: (m) => { premove = m; },
+    arrows: live ? hintArrow : null };
 }
 
 function go(p) {
@@ -316,16 +334,22 @@ function statusText() {
   return turn === 'You' ? `Your move.${check}` : `${turn} ${match.mode === 'bot' ? 'is thinking' : 'to move'}.${check}`;
 }
 
+/** Names, captures and clocks, each beside its own side of the board. */
+function drawStrips() {
+  const bottom = stage.board.side;
+  stage.strips(strip(other(bottom)), strip(bottom));
+  if (match.clocks) drawClocks();
+}
+
 function render(sound) {
   const board = stage.board;
   board.set({ ...boardState(), sound });
-  const bottom = match.mode === 'bot' ? match.human : 'w';
-  stage.strips(strip(other(bottom)), strip(bottom));
-  if (match.clocks) drawClocks();
-  const n = history().length, over = !!match.result;
+  drawStrips();
+  const n = history().length, over = !!match.result, opening = match.start === START && n > 0 && openingName(chess.history());
   const body = h('div.scroll', { style: { gap: '16px' } },
     h('h1.sr-only', match.mode === 'bot' ? `Game against ${PERSONALITIES[match.personality].name}` : 'Two-player game'),
     h('p.status', { role: 'status' }, statusText()),
+    opening && h('p.muted.opening', opening),
     match.error && h('button.btn', { onclick: () => { match.error = null; resume(); } }, 'Try again'),
     match.delta != null && over && h('p.muted', `Your estimated rating is now ${profile.rating} (${match.delta >= 0 ? '+' : '−'}${Math.abs(match.delta)}).`),
     over && match.mode === 'bot' && match.delta == null && !match.assisted && h('p.muted', match.start === START ? 'Too short to change your rating.' : 'Games from a set position are not rated.'),
@@ -348,7 +372,7 @@ function render(sound) {
         ? btn('Confirm resign', () => finish((match.mode === 'local' ? chess.turn() : match.human) === 'w' ? '0-1' : '1-0', 'by resignation'), false, '.danger')
         : btn('Resign', () => { confirmResign = true; render(false); panel.querySelector('.danger')?.focus(); }, false, '.danger')];
   }
-  panel.replaceChildren(body, h('div.foot', foot));
+  panel.replaceChildren(body, h(over ? 'div.foot' : 'div.foot.game', foot));
   if (over) board.say(statusText());
 }
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
@@ -359,6 +383,7 @@ export const play = {
     panel = p;
     stage = s;
     delete panel.dataset.away;
+    stage.onFlip = () => { if (match) drawStrips(); };
     if (!match) {
       const saved = loadCurrent();
       if (saved?.moves && !saved.result) {

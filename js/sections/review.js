@@ -6,6 +6,7 @@ import { h, icon, toast, clamp, copyText, download, legalMap, tryMove, fromUci, 
 import { backLink, moveList, navButtons, stepKeys, evalGraph, evalText, tabs, badge, focusKept, scoreKey } from '../ui.js';
 import { reviewGame, GRADES, KEY_GRADES, REVIEW_VERSION, whitePct } from '../review.js';
 import { analysisEngine, whiteScore } from '../engine.js';
+import { loadAnalysis } from './engine.js';
 import { openingName } from '../../data/openings.js';
 import { sounds } from '../sound.js';
 
@@ -55,7 +56,7 @@ export function reviewView(id, panel, stage) {
     draw();
     try {
       const guess = profile.seeded ? profile.rating : undefined;
-      const ratings = g.you ? { [g.you]: g.after ?? guess, [g.you === 'w' ? 'b' : 'w']: g.bot } : {};
+      const ratings = g.elo ? g.elo : g.you ? { [g.you]: g.after ?? guess, [g.you === 'w' ? 'b' : 'w']: g.bot } : {};
       const r = await reviewGame({ ...g, ratings }, analysisEngine(), (f) => {
         bar.style.width = `${f * 100}%`;
         barText.textContent = `Checked ${Math.min(moves.length, Math.round(f * fens.length))} of ${moves.length} moves`;
@@ -188,7 +189,7 @@ export function reviewView(id, panel, stage) {
     if (r) stage.setEval(r.scores[trial ? ply - 1 : ply]);
     const opening = g.start === START && openingName(g.moves);
     const head = [backLink('#/more/games', 'All games'),
-      h('div', h('h1', `${g.white} against ${g.black}`), h('p.muted', `${score(g.result)}, ${g.reason}.${opening ? ` ${opening}.` : ''}`))];
+      h('div', h('h1', `${g.white} against ${g.black}`), h('p.muted', `${g.result === '*' ? 'Unfinished' : score(g.result)}${g.reason ? `, ${g.reason}` : ''}.${opening ? ` ${opening}.` : ''}`))];
     let body, foot;
     if (!r) {
       body = [busy ? h('div.stack', { role: 'status' }, h('p.status', 'Reviewing your game'), h('div.progress', bar), barText)
@@ -204,8 +205,8 @@ export function reviewView(id, panel, stage) {
           navButtons(ply, moves.length, go)])];
       foot = [k.length > 0 && h('button.btn.primary', { onclick: () => go(next ?? k[0]) }, tab === 'summary' ? 'Go through key moments' : next ? 'Next key moment' : 'Back to first key moment')];
     }
-    const files = h('div.row.files',
-      h('a.btn.grow', { href: `#/engine/${encodeURIComponent(fens[ply])}` }, 'Analyse'),
+    const analyse = (label) => h('button.btn.grow', { onclick: () => { loadAnalysis(g.start, g.moves, ply, g.you || 'w'); location.hash = '#/engine'; } }, label);
+    const files = h('div.row.files', analyse('Analyse'),
       h('button.btn.grow', { onclick: () => copyText(toPgn(g), 'PGN copied') }, 'Copy PGN'),
       h('button.btn.grow', { onclick: () => download(`dumbo-${g.id}.pgn`, toPgn(g)) }, 'Download'),
       h('button.icon-btn', { title: 'Delete game', 'aria-label': 'Delete game', onclick: (e) => {
@@ -213,7 +214,7 @@ export function reviewView(id, panel, stage) {
         if (b.dataset.sure) { deleteGame(g.id); toast('Game deleted'); location.hash = '#/more/games'; }
         else { b.dataset.sure = 1; b.setAttribute('aria-label', 'Confirm: delete this game'); b.style.color = 'var(--bad)'; b.replaceChildren('Delete?'); }
       } }, icon('trash')));
-    if (tab === 'moves' && r) foot.push(h('a.btn.grow', { href: `#/engine/${encodeURIComponent(fens[ply])}` }, 'Analyse position'));
+    if (tab === 'moves' && r) foot.push(analyse('Analyse position'));
     else body.push(files);
     const scroll = panel.querySelector('.scroll'), top = scroll && scroll.dataset.tab === tab ? scroll.scrollTop : 0;
     focusKept(panel, () => panel.replaceChildren(h('div.scroll', { 'data-tab': tab, style: { gap: '20px' } }, head, body), h('div.foot', foot)));
@@ -224,6 +225,6 @@ export function reviewView(id, panel, stage) {
   draw();
   const stop = stepKeys((d) => go(ply + d));
   // Arriving straight from a finished game means the player asked for the review.
-  if (!review() && moves.length > 1 && autoRun !== g.id && Date.now() - g.date < 5 * 60000) { autoRun = g.id; run(); }
+  if (!review() && moves.length > 1 && autoRun !== g.id && (g.imported || Date.now() - g.date < 5 * 60000)) { autoRun = g.id; run(); }
   return () => { alive = false; token = {}; stop(); };
 }
