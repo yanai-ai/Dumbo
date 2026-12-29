@@ -1,6 +1,6 @@
 // Outlines of every piece, in units of one board square. Turned pieces are a
 // half-profile (radius, height); the knight is a side view facing left.
-// Both the 3D meshes and the flat icons are generated from these.
+// The 3D meshes are generated from these; the flat 2D set is drawn in flat.js.
 
 class Profile {
   constructor() { this.pts = []; }
@@ -105,21 +105,3 @@ export const crossOutline = (h) => {
   const w = h * 0.42, t = h * 0.12, u = h * 0.19, m = h * 0.56;
   return [[-u, 0], [u, 0], [t * 0.8, m - t], [w, m - u], [w, m + u], [t * 0.8, m + t], [u, h], [-u, h], [-t * 0.8, m + t], [-w, m + u], [-w, m - u], [-t * 0.8, m - t]];
 };
-
-/** SVG path data for a flat icon in a 100×100 box. */
-export function iconPath(shape, type) {
-  // Shorter pieces are drawn relatively larger so all six read at small sizes.
-  const scale = { p: 74, r: 76, n: 74, b: 66, q: 61, k: 55 }[type] * (shape === 'modern' ? 1.08 : 1);
-  const X = (x) => (50 + x * scale).toFixed(1), Y = (y) => (92 - y * scale).toFixed(1);
-  const poly = (pts) => 'M' + pts.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L') + 'Z';
-  const half = PROFILES[shape][type].slice(1);
-  let d = poly([...half, ...half.slice().reverse().map(([x, y]) => [-x, y])]);
-  const add = ADDONS[shape];
-  if (type === 'k') d += poly(crossOutline(add.cross[1]).map(([x, y]) => [x, y + add.cross[0]]));
-  if (type === 'n') d += poly(headOutline(shape).map(([x, y]) => [x * 0.8, y * 0.8 + add.head - 0.01]));
-  if (type === 'r') {
-    const [y, h, , r] = add.battlement;
-    for (const [a, b] of [[-1, -0.55], [-0.24, 0.24], [0.55, 1]]) d += poly([[a * r, y - 0.02], [b * r, y - 0.02], [b * r, y + h], [a * r, y + h]]);
-  }
-  return d;
-}

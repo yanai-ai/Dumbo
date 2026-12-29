@@ -1,31 +1,21 @@
-// The flat board. Pieces are pictures of the 3D set, or plain vector icons
-// when that is what the player prefers or WebGL is not available.
+// The flat board. Pieces are the drawn set from flat.js, or pictures of the 3D
+// set when the player prefers those and WebGL is available.
 import { HIGHLIGHT } from './looks.js';
 import { FILES, h, svg, arrowOutline } from '../util.js';
-import { iconPath } from './profiles.js';
+import { flatPiece } from './flat.js';
 
-const lum = (hex) => {
-  const n = parseInt(hex.slice(1), 16);
-  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-};
-
-/** Plain vector piece, also used in captured-piece rows and pickers. */
-export function flatPiece(piece, settings) {
-  const fill = piece[0] === 'w' ? settings.whitePiece : settings.blackPiece;
-  const light = lum(fill) > 0.45;
-  return svg('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' },
-    svg('path', { d: iconPath(settings.shape, piece[1]), fill, stroke: light ? '#1c1208' : '#f1e3c4', 'stroke-width': light ? 3.4 : 2.6, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }));
-}
+// Yellow-green stays clear of both the wood and the pieces.
+const LAST = '#dbe03a';
 
 let artKey, art;
 async function getArt(settings) {
-  const key = ['finish', 'whitePiece', 'blackPiece', 'shape', 'boardFinish', 'lightSquare', 'darkSquare', 'flatIcons'].map((k) => settings[k]).join();
+  const key = ['finish', 'whitePiece', 'blackPiece', 'shape', 'boardFinish', 'lightSquare', 'darkSquare', 'pieces2d', 'texture2d'].map((k) => settings[k]).join();
   if (key === artKey) return art;
   const next = { pieces: null, board: null };
-  try {
+  if (settings.pieces2d === 'set' || settings.texture2d) try {
     const { pieceImage, boardImage } = await import('./board3d.js');
-    next.board = boardImage(settings);
-    if (!settings.flatIcons) {
+    if (settings.texture2d) next.board = boardImage(settings);
+    if (settings.pieces2d === 'set') {
       next.pieces = {};
       for (const c of 'wb') for (const type of 'pnbrqk') {
         next.pieces[c + type] = pieceImage({ finish: settings.finish, color: c === 'w' ? settings.whitePiece : settings.blackPiece, shape: settings.shape, type });
@@ -46,9 +36,9 @@ export class Board2D {
     this.over = svg('svg', { viewBox: '0 0 8 8', class: 'b2-layer b2-over' });
     this.layer = h('div.b2-pieces');
     this.field = h('div.b2-field', this.under, this.layer, this.over);
-    this.files = h('div.b2-files');
-    this.ranks = h('div.b2-ranks');
-    this.el = h('div.b2', this.field, this.files, this.ranks);
+    this.coords = svg('svg', { viewBox: '0 0 8 8', class: 'b2-layer b2-coords', 'aria-hidden': 'true' });
+    this.under.after(this.coords);
+    this.el = h('div.b2', this.field);
     host.append(this.el);
     this.resizer = new ResizeObserver(() => this.resize());
     this.resizer.observe(host);
@@ -56,7 +46,7 @@ export class Board2D {
     this.applyLook();
   }
   resize() {
-    const s = Math.floor(Math.min(this.host.clientWidth, this.host.clientHeight) - 8);
+    const s = Math.floor(Math.min(this.host.clientWidth, this.host.clientHeight) - (innerWidth > 860 ? 8 : 0));
     if (s > 0) this.el.style.setProperty('--size', s + 'px');
   }
   async applyLook() {
@@ -65,18 +55,21 @@ export class Board2D {
     this.el.style.setProperty('--trim', s.trim);
     this.el.style.setProperty('--light', s.lightSquare);
     this.el.style.setProperty('--dark', s.darkSquare);
-    this.el.classList.toggle('no-coords', !s.coords);
     this.labels();
     this.setOverlay(this.overlay || {});
     const a = await getArt(s);
     this.field.style.setProperty('--art', a.board ? `url(${a.board})` : 'none');
     for (const el of this.pieces.values()) this.paint(el);
   }
+  /** Coordinates sit inside the edge squares, in the colour of the other kind of square. */
   labels() {
-    const w = this.side === 'w';
-    const f = [...FILES], r = [8, 7, 6, 5, 4, 3, 2, 1];
-    this.files.replaceChildren(...(w ? f : f.reverse()).map((x) => h('span', x)));
-    this.ranks.replaceChildren(...(w ? r : r.reverse()).map((x) => h('span', String(x))));
+    const { lightSquare, darkSquare, coords } = this.settings, w = this.side === 'w', out = [];
+    if (coords) for (let i = 0; i < 8; i++) {
+      const text = (x, y, anchor, s, lightHere) => out.push(svg('text', { x, y, 'text-anchor': anchor, fill: lightHere ? darkSquare : lightSquare }, s));
+      text(i + 0.95, 7.93, 'end', FILES[w ? i : 7 - i], i % 2 === 1);
+      text(0.05, i + 0.21, 'start', String(w ? 8 - i : i + 1), i % 2 === 0);
+    }
+    this.coords.replaceChildren(...out);
   }
   paint(el) {
     const { piece } = el.dataset;
@@ -85,7 +78,7 @@ export class Board2D {
       el.replaceChildren();
     } else {
       el.style.backgroundImage = '';
-      el.replaceChildren(flatPiece(piece, this.settings));
+      el.replaceChildren(flatPiece(piece));
     }
   }
   xy(sq) {
@@ -93,6 +86,7 @@ export class Board2D {
     return this.side === 'w' ? [x, y] : [7 - x, 7 - y];
   }
   place(el, ms = 0) {
+    if (el.classList.contains('dragging')) this.clearGhost();
     const [x, y] = this.xy(el.dataset.sq);
     el.style.transition = ms ? `transform ${ms}ms cubic-bezier(.4,.1,.3,1)` : 'none';
     const up = this.lifted === el.dataset.sq;
@@ -100,6 +94,16 @@ export class Board2D {
     el.classList.toggle('lifted', up);
     el.classList.remove('dragging');
   }
+  clearGhost() { this.ghost?.remove(); this.ghost = null; }
+  /** Stands a pawn on its promotion square while the player chooses. */
+  hold(from, to) {
+    const el = this.pieces.get(from);
+    if (!el) return;
+    el.dataset.sq = to;
+    this.place(el);
+    el.dataset.sq = from;
+  }
+  setMovable(legal) { for (const [sq, el] of this.pieces) el.classList.toggle('can', legal.has(sq)); }
   clearPieces() { this.layer.replaceChildren(); this.pieces.clear(); }
   add(sq, piece) {
     this.remove(sq);
@@ -115,6 +119,7 @@ export class Board2D {
     const el = this.pieces.get(sq);
     if (!el) return;
     this.pieces.delete(sq);
+    if (el.classList.contains('dragging')) this.clearGhost();
     if (!ms) return el.remove();
     el.style.transition = `opacity ${ms}ms`;
     el.style.opacity = 0;
@@ -139,13 +144,22 @@ export class Board2D {
     for (const s of [old, sq]) { const el = this.pieces.get(s); if (el && !el.classList.contains('dragging')) this.place(el, 130); }
   }
   settle(sq) { const el = this.pieces.get(sq); if (el) this.place(el, this.settings.speed); }
-  drag(sq, cx, cy) {
+  drag(sq, cx, cy, touch) {
     const el = this.pieces.get(sq);
     if (!el) return;
     const r = this.field.getBoundingClientRect(), c = r.width / 8;
-    el.classList.add('dragging');
+    if (!el.classList.contains('dragging')) {
+      this.clearGhost();
+      const [x, y] = this.xy(sq);
+      this.ghost = el.cloneNode(true);
+      this.ghost.className = 'b2-piece ghost';
+      this.ghost.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+      this.layer.prepend(this.ghost);
+      el.classList.remove('lifted');
+      el.classList.add('dragging');
+    }
     el.style.transition = 'none';
-    el.style.transform = `translate(${((cx - r.left) / c - 0.5) * 100}%, ${((cy - r.top) / c - 0.6) * 100}%) scale(1.12)`;
+    el.style.transform = `translate(${((cx - r.left) / c - 0.5) * 100}%, ${((cy - r.top) / c - (touch ? 1.3 : 0.55)) * 100}%) scale(${touch ? 1.6 : 1.1})`;
   }
   pick(cx, cy) {
     const r = this.field.getBoundingClientRect();
@@ -162,6 +176,7 @@ export class Board2D {
     this.side = side;
     this.labels();
     this.field.classList.toggle('turned', side === 'b');
+    this.clearGhost();
     for (const el of this.pieces.values()) this.place(el);
     this.setOverlay(this.overlay || {});
   }
@@ -170,8 +185,11 @@ export class Board2D {
     const accent = this.settings.accent, u = [], v = [];
     const fill = (sq, color, op) => { const [x, y] = this.xy(sq); u.push(svg('rect', { x, y, width: 1, height: 1, fill: color, opacity: op })); };
     const ring = (sq, color, r, w) => { const [x, y] = this.xy(sq); u.push(svg('circle', { cx: x + 0.5, cy: y + 0.5, r, fill: 'none', stroke: color, 'stroke-width': w })); };
-    for (const sq of o.last || []) fill(sq, HIGHLIGHT, 0.42);
-    if (o.selected) fill(o.selected, HIGHLIGHT, 0.6);
+    for (const sq of o.last || []) fill(sq, LAST, 0.5);
+    for (const sq of o.premove || []) fill(sq, '#d9482f', 0.62);
+    const inset = (sq, color, w) => { const [x, y] = this.xy(sq); u.push(svg('rect', { x: x + w / 2, y: y + w / 2, width: 1 - w, height: 1 - w, fill: 'none', stroke: color, 'stroke-width': w })); };
+    if (o.selected) { fill(o.selected, HIGHLIGHT, 0.75); inset(o.selected, '#fff3cf', 0.05); }
+    if (o.hover) inset(o.hover, '#fff3cf', 0.08);
     if (o.check) fill(o.check, '#d23b22', 0.65);
     for (const m of o.marks || []) {
       if (m.ring) ring(m.sq, m.color, 0.38, 0.08); else fill(m.sq, m.color, 0.5);
@@ -188,7 +206,7 @@ export class Board2D {
     if (o.cursor) { const [x, y] = this.xy(o.cursor); for (const [stroke, w] of [['#120a04', 0.11], ['#fff', 0.05]]) v.push(svg('rect', { x: x + 0.055, y: y + 0.055, width: 0.89, height: 0.89, fill: 'none', stroke, 'stroke-width': w })); }
     for (const a of o.arrows || []) {
       const [x0, y0] = this.xy(a.from), [x1, y1] = this.xy(a.to);
-      v.push(svg('path', { d: 'M' + arrowOutline(x1 - x0, y1 - y0).map((p) => p.map((n) => n.toFixed(3)).join(' ')).join('L') + 'Z', fill: a.color || accent, opacity: 0.85, transform: `translate(${x0 + 0.5} ${y0 + 0.5})` }));
+      v.push(svg('path', { d: 'M' + arrowOutline(x1 - x0, y1 - y0, a.w).map((p) => p.map((n) => n.toFixed(3)).join(' ')).join('L') + 'Z', fill: a.color || accent, stroke: '#120a04', 'stroke-width': 0.03, 'stroke-linejoin': 'round', opacity: 0.88, transform: `translate(${x0 + 0.5} ${y0 + 0.5})` }));
     }
     this.under.replaceChildren(...u);
     this.over.replaceChildren(...v);

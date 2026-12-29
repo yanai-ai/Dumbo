@@ -1,11 +1,12 @@
 // One board shared by every section. It holds the position, handles input and
 // drives whichever renderer (3D or 2D) is active.
 import { settings, onSettings } from '../store.js';
-import { h, placement, NAMES, SQUARES, FILES, START, other } from '../util.js';
-import { Board2D, flatPiece } from './board2d.js';
+import { h, icon, placement, NAMES, SQUARES, FILES, START, other } from '../util.js';
+import { Board2D } from './board2d.js';
+import { flatPiece, applyFlat, FLAT_KEYS } from './flat.js';
 import { sounds } from '../sound.js';
 
-const LOOK_KEYS = ['finish', 'whitePiece', 'blackPiece', 'shape', 'flatIcons', 'boardFinish', 'lightSquare', 'darkSquare', 'frame', 'trim', 'coords', 'quality', 'accent'];
+const LOOK_KEYS = ['finish', 'whitePiece', 'blackPiece', 'shape', 'pieces2d', 'flatWhite', 'flatBlack', 'texture2d', 'boardFinish', 'lightSquare', 'darkSquare', 'frame', 'trim', 'coords', 'quality', 'accent'];
 
 export class Board {
   constructor(host) {
@@ -24,7 +25,11 @@ export class Board {
     host.addEventListener('keydown', (e) => this.key(e));
     host.addEventListener('blur', () => { this.cursor = null; this.draw(); });
     host.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Only a keyboard visit takes over left and right; after a click they still step through moves.
+    host.addEventListener('focus', () => { this.keyed = host.matches(':focus-visible'); });
+    applyFlat(settings);
     onSettings((patch) => {
+      if (FLAT_KEYS.some((k) => k in patch)) applyFlat(settings);
       if ('view' in patch) this.setView(patch.view);
       else if (LOOK_KEYS.some((k) => k in patch)) {
         cancelAnimationFrame(this.lookFrame);
@@ -35,6 +40,8 @@ export class Board {
 
   async setView(kind, intro) {
     const ticket = (this.ticket = {});
+    this.closePromotion?.();
+    this.cancelDrag();
     let view;
     if (kind === '3d') {
       try {
@@ -70,29 +77,40 @@ export class Board {
   /**
    * Shows a position and says what the player may do with it.
    * legal: Map(from → Set(to)); last: [from, to]; onMove({from,to,promotion})
+   * premoves: like legal, for a move to make once the opponent has replied;
+   * onPremove({from,to} or null) reports it and premove: [from, to] shows it.
    */
-  set({ fen = START, legal, last, check, onMove, onSquare, marks, arrows, animate = true, sound = false }) {
-    this.drop();
+  set({ fen = START, legal, last, check, onMove, onSquare, premoves, premove, onPremove, marks, arrows, animate = true, sound = false }) {
+    this.closePromotion?.();
     const next = placement(fen);
+    // A piece picked up as a premove stays in hand when the reply arrives.
+    const kept = this.pre && this.selected && legal?.has(this.selected) && next[this.selected] === this.position[this.selected] ? this.selected : null;
+    const held = kept ? null : this.dragFrom;
+    if (!kept) this.drop();
     const ms = animate ? settings.speed : 0;
     const changes = diff(this.position, next);
     if (this.view) {
       for (const sq of changes.removed) this.view.remove(sq, ms && 160);
-      for (const [a, b] of changes.moved) this.view.move(a, b, ms);
+      for (const [a, b] of changes.moved) this.view.move(a, b, b === this.dropped ? 0 : ms);
       for (const [sq, p] of changes.added) this.view.add(sq, p);
     }
+    this.dropped = null;
     if (changes.moved.length || changes.added.length || changes.removed.length) this.drawn = { arrows: [], marks: [] };
     this.position = next;
     this.fen = fen;
-    this.legal = legal || new Map();
+    this.pre = !legal && !!premoves;
+    this.legal = legal || premoves || new Map();
+    this.premove = premove;
+    this.onPremove = onPremove;
     this.last = last;
     this.checkSq = check ? Object.keys(next).find((s) => next[s] === fen.split(' ')[1] + 'k') : null;
     this.onMove = onMove;
     this.onSquare = onSquare;
     if (this.view) this.view.interactive = this.legal.size > 0 || !!onSquare;
     this.extra = { marks, arrows };
-    this.selected = null;
+    this.selected = kept;
     this.draw();
+    if (held) this.view?.settle(held);
     if (sound && (changes.moved.length || changes.added.length)) {
       if (check) sounds.check();
       else if (changes.removed.length) sounds.capture();
@@ -106,28 +124,53 @@ export class Board {
   orient(side) {
     if (side === this.side) return;
     this.side = side;
+    this.closePromotion?.();
+    this.cancelDrag();
     this.view?.setOrientation(side);
+    this.onOrient?.(side);
   }
   flip() { this.orient(other(this.side)); }
 
   draw() {
     const targets = this.selected && settings.dots
-      ? [...(this.legal.get(this.selected) || [])].map((sq) => ({ sq, capture: !!this.position[sq] })) : [];
+      ? [...(this.legal.get(this.selected) || [])].map((sq) => ({ sq, capture: !!this.position[sq] || (this.position[this.selected]?.[1] === 'p' && sq[0] !== this.selected[0]) })) : [];
     this.view?.setOverlay({
-      last: settings.lastMove ? this.last : null, selected: this.selected, targets, check: this.checkSq, cursor: this.cursor,
+      last: settings.lastMove ? this.last : null, selected: this.selected, targets, check: this.checkSq, cursor: this.cursor, hover: this.over, premove: this.premove,
       marks: [...(this.extra.marks || []), ...this.drawn.marks],
       arrows: [...(this.extra.arrows || []), ...this.drawn.arrows, ...(this.sketch ? [this.sketch] : [])],
     });
     this.view?.setLift(this.selected);
+    this.view?.setMovable?.(this.legal);
   }
+
+  /** Where a move really lands: dropping the king on his own rook castles. */
+  aim(from, sq) {
+    const targets = this.legal.get(from), p = this.position[from];
+    if (!sq || !targets || targets.has(sq)) return sq && targets ? sq : null;
+    if (p?.[1] !== 'k' || from[0] !== 'e' || this.position[sq] !== p[0] + 'r' || sq[1] !== from[1]) return null;
+    const to = (sq[0] === 'h' ? 'g' : sq[0] === 'a' ? 'c' : '') + from[1];
+    return targets.has(to) ? to : null;
+  }
+  cancelDrag() {
+    const from = this.dragFrom;
+    this.drop();
+    if (!from) return;
+    this.selected = null;
+    this.draw();
+    this.view?.settle(from);
+  }
+  clearPremove() { if (!this.premove) return false; this.premove = null; this.onPremove?.(null); this.draw(); return true; }
 
   // ── Input ─────────────────────────────────────────────────────────────────
   down(e) {
     if (!this.view || e.target.closest('.promo')) return;
+    if (this.closePromotion) return this.closePromotion();
+    this.keyed = false;
     if (this.cursor) { this.cursor = null; this.draw(); }
-    if (e.button === 2) return this.annotate(e);
+    if (e.button === 2) return this.clearPremove() || this.annotate(e);
     if (e.button > 0) return;
     if (this.drawn.arrows.length || this.drawn.marks.length) { this.drawn = { arrows: [], marks: [] }; this.draw(); }
+    this.clearPremove();
     const hit = this.view.pick(e.clientX, e.clientY);
     if (this.onSquare) {
       const sq = hit.square || hit.piece;
@@ -136,8 +179,7 @@ export class Board {
       return;
     }
     if (this.selected) {
-      const targets = this.legal.get(this.selected);
-      const to = [hit.piece, hit.square].find((s) => s && targets?.has(s));
+      const to = this.aim(this.selected, hit.piece) || this.aim(this.selected, hit.square);
       if (to) { this.view.setOrbit(false); this.commit(this.selected, to); return; }
     }
     const from = [hit.piece, hit.square].find((s) => s && this.legal.has(s));
@@ -150,16 +192,21 @@ export class Board {
     let dragging = false;
     const move = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
+      if (ev.buttons & 2) return this.cancelDrag();
       if (!dragging && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 6) return;
       dragging = true;
-      this.view.drag(from, ev.clientX, ev.clientY);
+      this.dragFrom = from;
+      this.view.drag(from, ev.clientX, ev.clientY, ev.pointerType === 'touch');
+      const over = this.aim(from, this.view.pick(ev.clientX, ev.clientY).square);
+      if (over !== this.over) { this.over = over; this.draw(); }
     };
     const up = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       this.drop();
       if (!dragging) { if (again) { this.selected = null; this.draw(); } return; }
-      const to = ev.type === 'pointerup' ? this.view.pick(ev.clientX, ev.clientY).square : null;
-      if (to && this.legal.get(from)?.has(to)) this.commit(from, to);
+      const to = ev.type === 'pointerup' ? this.aim(from, this.view.pick(ev.clientX, ev.clientY).square) : null;
+      this.draw();
+      if (to) this.commit(from, to, true);
       else this.view.settle(from);
     };
     this.drop = () => {
@@ -167,6 +214,7 @@ export class Board {
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', up);
       this.drop = Board.prototype.drop;
+      this.dragFrom = this.over = null;
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
@@ -211,8 +259,11 @@ export class Board {
   }
 
   key(e) {
+    if (this.closePromotion) return;
     const dirs = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     if (dirs[e.key] && !e.ctrlKey && !e.altKey) {
+      if (/Left|Right/.test(e.key) && !this.keyed && !this.cursor) return;
+      this.keyed = true;
       e.preventDefault();
       e.stopPropagation();
       const k = this.side === 'w' ? 1 : -1;
@@ -225,43 +276,70 @@ export class Board {
     } else if ((e.key === 'Enter' || e.key === ' ') && this.cursor) {
       e.preventDefault();
       if (this.onSquare) return this.onSquare(this.cursor);
-      if (this.selected && this.legal.get(this.selected)?.has(this.cursor)) this.commit(this.selected, this.cursor);
+      const to = this.selected && this.aim(this.selected, this.cursor);
+      if (to) this.commit(this.selected, to);
       else {
         this.selected = this.legal.has(this.cursor) && this.selected !== this.cursor ? this.cursor : null;
         this.say(this.selected ? `Picked up ${describe(this.cursor, this.position)}` : 'Nothing picked up');
         this.draw();
       }
-    } else if (e.key === 'Escape' && this.selected) {
+    } else if (e.key === 'Escape') {
+      this.clearPremove();
+      if (this.dragFrom) return this.cancelDrag();
       this.selected = null;
       this.draw();
     }
   }
 
-  async commit(from, to) {
-    const before = this.fen;
+  async commit(from, to, dropped) {
+    if (this.pre) {
+      this.selected = null;
+      this.premove = [from, to];
+      this.draw();
+      this.view.settle(from);
+      this.say(`Premove: ${describe(from, this.position)} to ${to}`);
+      return this.onPremove?.({ from, to });
+    }
     let promotion;
     if (this.position[from]?.[1] === 'p' && /[18]/.test(to[1])) {
-      promotion = settings.autoQueen ? 'q' : await this.askPromotion(this.position[from][0]);
-      if (!promotion || this.fen !== before) { this.view.settle(from); return; }
+      promotion = settings.autoQueen ? 'q' : await this.askPromotion(from, to);
+      if (!promotion) return;
+      dropped = true;
     }
+    this.dropped = dropped ? to : null;
     this.selected = null;
     this.onMove?.({ from, to, promotion });
     if (this.position[from]) { this.view.settle(from); this.draw(); }
   }
 
-  askPromotion(color) {
+  /** Waits for a choice, or null when cancelled or when the position changes. */
+  askPromotion(from, to) {
+    const color = this.position[from][0], view = this.view, before = this.fen;
+    this.selected = null;
+    this.draw();
+    view.hold(from, to);
     return new Promise((resolve) => {
-      const done = (v) => { box.remove(); this.host.focus({ preventScroll: true }); resolve(v); };
-      const box = h('div.promo', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Promote the pawn', onkeydown: (e) => {
+      const done = (v) => {
+        this.closePromotion = null;
+        box.remove();
+        if (!v && this.view === view && this.fen === before) view.settle(from);
+        this.host.focus({ preventScroll: true });
+        resolve(v);
+      };
+      this.closePromotion = () => done(null);
+      // On the flat board the choices run down from the promotion square.
+      const col = 'abcdefgh'.indexOf(to[0]), top = color === this.side;
+      const place = this.is3d ? {} : { style: { left: `${(this.side === 'w' ? col : 7 - col) * 12.5}%`, [top ? 'top' : 'bottom']: '0' } };
+      const box = h(`div.promo${this.is3d ? '' : top ? '.file' : '.file.up'}`, { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Promote the pawn', ...place, onkeydown: (e) => {
         e.stopPropagation();
-        if (e.key === 'Escape') done(null);
-        const all = [...box.querySelectorAll('button')], edge = e.shiftKey ? all[0] : all.at(-1);
-        if (e.key === 'Tab' && document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? all.at(-1) : all[0]).focus(); }
+        if (e.key === 'Escape') return done(null);
+        const all = [...box.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+        const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Tab: e.shiftKey ? -1 : 1 }[e.key];
+        if (d) { e.preventDefault(); all[(i + d + all.length) % all.length].focus(); }
       } },
-        h('p', 'Promote to'),
-        h('div.promo-row', [...'qrbn'].map((t) => h('button', { 'aria-label': NAMES[t], title: NAMES[t], onclick: () => done(t) }, flatPiece(color + t, settings)))),
-        h('button.link', { onclick: () => done(null) }, 'Cancel'));
-      this.host.append(box);
+        [...'qnrb'].map((t) => h('button', { 'aria-label': NAMES[t], title: NAMES[t], onclick: () => done(t) }, flatPiece(color + t))),
+        h('button.cancel', { onclick: () => done(null), 'aria-label': 'Cancel', title: 'Cancel' }, icon('close')));
+      (this.is3d ? this.host : view.field).append(box);
       box.querySelector('button').focus();
     });
   }

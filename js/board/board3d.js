@@ -280,6 +280,16 @@ export class Board3D {
       o.position.set(a.x + (x - a.x) * e, a.y * (1 - e) + floor * e + Math.sin(Math.PI * e) * hop, a.z + (z - a.z) * e);
     });
   }
+  /** Stands a pawn on its promotion square while the player chooses. */
+  hold(from, to) {
+    const o = this.pieces.get(from);
+    if (!o) return;
+    this.anims.delete(o.userData.anim);
+    const [x, z] = squareToXZ(to);
+    o.position.set(x, TOP, z);
+    o.userData.dragged = true;
+    this.dirty = true;
+  }
   /** Returns a piece that was dragged but not moved. */
   settle(sq) { const o = this.pieces.get(sq); if (o) this.slide(o, this.settings.speed); }
   drag(sq, cx, cy) {
@@ -326,7 +336,9 @@ export class Board3D {
     const fill = (sq, color, op, y) => flat(new THREE.PlaneGeometry(0.992, 0.992), sq, color, op, y);
     const accent = this.settings.accent;
     for (const sq of o.last || []) fill(sq, HIGHLIGHT, 0.36);
+    for (const sq of o.premove || []) fill(sq, '#d9482f', 0.6, 0.005);
     if (o.selected) fill(o.selected, HIGHLIGHT, 0.58, 0.006);
+    if (o.hover) flat(new THREE.RingGeometry(0.6, 0.7, 4, 1, Math.PI / 4), o.hover, '#fff3cf', 0.95, 0.012);
     if (o.check) fill(o.check, '#d23b22', 0.62, 0.007);
     for (const m of o.marks || []) {
       if (m.ring) flat(new THREE.RingGeometry(0.33, 0.42, 40), m.sq, m.color, 0.95, 0.01);
@@ -353,7 +365,7 @@ export class Board3D {
     }
     for (const a of o.arrows || []) {
       const [x0, z0] = squareToXZ(a.from), [x1, z1] = squareToXZ(a.to);
-      const g = new THREE.ShapeGeometry(new THREE.Shape(arrowOutline(x1 - x0, z1 - z0).map(([x, z]) => new THREE.Vector2(x, -z))));
+      const g = new THREE.ShapeGeometry(new THREE.Shape(arrowOutline(x1 - x0, z1 - z0, a.w).map(([x, z]) => new THREE.Vector2(x, -z))));
       g.translate(x0, -z0, 0);
       flat(g, null, a.color || accent, 0.82, 0.03, true);
     }
