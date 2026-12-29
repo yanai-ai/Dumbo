@@ -51,5 +51,6 @@ export const sounds = {
   check: () => { knock(240, 0.35); tone(720, 0.09, 0.28, 0.05, 'triangle'); },
   good: () => { tone(660, 0.1, 0.18, 0, 'triangle'); tone(990, 0.1, 0.3, 0.1, 'triangle'); },
   bad: () => tone(170, 0.16, 0.24, 0, 'triangle'),
+  low: () => { tone(880, 0.1, 0.12, 0, 'triangle'); tone(880, 0.1, 0.12, 0.18, 'triangle'); },
   end: () => { tone(392, 0.1, 0.35, 0, 'triangle'); tone(523, 0.1, 0.35, 0.14, 'triangle'); tone(659, 0.1, 0.6, 0.28, 'triangle'); },
 };

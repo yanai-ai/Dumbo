@@ -32,13 +32,13 @@ export function svg(tag, attrs = {}, ...kids) {
 
 const ICONS = {
   flip: 'M7 4v14M3.5 14.5 7 18l3.5-3.5M17 20V6M13.5 9.5 17 6l3.5 3.5',
+  close: 'M6 6l12 12M18 6 6 18',
   camera: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5',
   first: 'M6 5v14M18 5l-8 7 8 7',
   prev: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
   last: 'M18 5v14M6 5l8 7-8 7',
   back: 'M20 12H5M11 5l-7 7 7 7',
-  close: 'M6 6l12 12M18 6 6 18',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
 };
 export const icon = (name) => svg('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] }));
@@ -72,8 +72,8 @@ export function placement(fen) {
 
 /** Outline of an arrow from one square to another, relative to its start.
  *  Knight moves bend at a right angle, long leg first. */
-export function arrowOutline(dx, dy) {
-  const W = 0.065, H = 0.2, HL = 0.36, S = 0.28, TIP = 0.12;
+export function arrowOutline(dx, dy, scale = 1) {
+  const W = 0.065 * scale, H = 0.2 * scale, HL = 0.36, S = 0.38, TIP = 0.12;
   const knight = Math.abs(dx * dy) === 2;
   const len = Math.hypot(dx, dy), e = len - TIP;
   const wide = Math.abs(dx) > Math.abs(dy);
@@ -100,6 +100,28 @@ export function legalMap(chess) {
   for (const m of chess.moves({ verbose: true })) {
     if (!map.has(m.from)) map.set(m.from, new Set());
     map.get(m.from).add(m.to);
+  }
+  return map;
+}
+
+/** Every square each piece might reach once the opponent has moved, for premoves. */
+export function premoveMap(fen, color) {
+  const pos = placement(fen), rights = fen.split(' ')[2], map = new Map(), up = color === 'w' ? 1 : -1;
+  const line = [[1, 0], [-1, 0], [0, 1], [0, -1]], diag = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const jump = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+  for (const [sq, p] of Object.entries(pos)) {
+    if (p[0] !== color) continue;
+    const f = FILES.indexOf(sq[0]), r = +sq[1], to = new Set();
+    const add = (df, dr) => { const x = f + df, y = r + dr; if (x < 0 || x > 7 || y < 1 || y > 8) return false; to.add(FILES[x] + y); return true; };
+    const slide = (dirs) => { for (const [a, b] of dirs) for (let i = 1; add(a * i, b * i); i++); };
+    if (p[1] === 'n') for (const d of jump) add(...d);
+    else if (p[1] === 'p') { add(0, up); add(1, up); add(-1, up); if (r === (up > 0 ? 2 : 7)) add(0, 2 * up); }
+    else if (p[1] === 'k') {
+      for (const d of [...line, ...diag]) add(...d);
+      if (rights.includes(color === 'w' ? 'K' : 'k')) add(2, 0);
+      if (rights.includes(color === 'w' ? 'Q' : 'q')) add(-2, 0);
+    } else slide(p[1] === 'r' ? line : p[1] === 'b' ? diag : [...line, ...diag]);
+    map.set(sq, to);
   }
   return map;
 }

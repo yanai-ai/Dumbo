@@ -53,12 +53,15 @@ export function navButtons(ply, max, go) {
     b('next', 'Next move', ply + 1, ply >= max), b('last', 'Last move', max, ply >= max));
 }
 
-/** Left/right arrow keys step through moves unless the board or a field has focus. */
+/** Left and right step through moves, Home and End jump, unless a field has focus.
+ *  The board stops the keys it uses itself. */
 export function stepKeys(handler) {
   const fn = (e) => {
-    if (e.defaultPrevented || e.target.closest?.('input,select,textarea,#board,[role=slider],[role=tab]')) return;
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,select,textarea,[role=slider],[role=tab]')) return;
     if (e.key === 'ArrowLeft') handler(-1);
     else if (e.key === 'ArrowRight') handler(1);
+    else if (e.key === 'Home') handler(-1e6);
+    else if (e.key === 'End') handler(1e6);
     else return;
     e.preventDefault();
   };

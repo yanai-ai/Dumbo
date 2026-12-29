@@ -27,6 +27,8 @@ const stage = {
     $('strip-top').replaceChildren(...[top].flat().filter(Boolean));
     $('strip-bottom').replaceChildren(...[bottom].flat().filter(Boolean));
   },
+  /** Called when the board is turned; the section in view may set it. */
+  onFlip: null,
   showEval(on) { evalbar.hidden = !on; },
   setEval(score) {
     evalbar.classList.toggle('turned', board.side === 'b');
@@ -37,7 +39,9 @@ const stage = {
 
 const viewBtn = h('button.icon-btn', { onclick: () => setSettings({ view: board.is3d ? '2d' : '3d' }) });
 const camBtn = h('button.icon-btn', { title: 'Reset camera', 'aria-label': 'Reset camera', onclick: () => board.view?.resetCamera() }, icon('camera'));
-$('stage-tools').append(viewBtn, camBtn, h('button.icon-btn', { title: 'Flip board', 'aria-label': 'Flip board', onclick: () => { board.flip(); evalbar.classList.toggle('turned', board.side === 'b'); } }, icon('flip')));
+$('stage-tools').append(viewBtn, camBtn, h('button.icon-btn', { title: 'Flip board', 'aria-label': 'Flip board', onclick: () => board.flip() }, icon('flip')));
+board.onOrient = (side) => { evalbar.classList.toggle('turned', side === 'b'); stage.onFlip?.(); };
+addEventListener('keydown', (e) => { if (e.key === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input,select,textarea')) board.flip(); });
 board.onViewChange = (is3d) => {
   viewBtn.textContent = is3d ? '2D' : '3D';
   viewBtn.setAttribute('aria-label', is3d ? 'Switch to 2D board' : 'Switch to 3D board');
@@ -52,6 +56,7 @@ function route() {
   const section = sections[name] || play;
   openAppearance(false);
   current?.leave?.();
+  stage.onFlip = null;
   board.cursor = null;
   current = section;
   stage.strips();
@@ -94,3 +99,8 @@ Promise.all([document.fonts.load('20px Federo'), document.fonts.load('800 20px "
   board.setView(settings.view, true);
 });
 route();
+
+// Offline copy. Skipped on localhost, where it would only get in the way of editing; add ?offline to try it.
+if ('serviceWorker' in navigator && (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.search === '?offline')) {
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('No offline copy:', err));
+}
