@@ -1,6 +1,6 @@
 // Checks that every lesson, opening and puzzle is legal and that lesson answers
 // are sound. Usage: node tools/check-content.mjs  (or: npm test)
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { Chess, validateFen } from '../vendor/chess/chess.js';
 import { LESSONS } from '../data/lessons.js';
 import { openingList } from '../data/openings.js';
@@ -54,6 +54,15 @@ for (const o of openingList) {
 const puzzles = JSON.parse(await readFile(new URL('../data/puzzles.json', import.meta.url)));
 for (const [id, fen, moves] of puzzles) {
   try { const c = new Chess(fen); for (const m of moves.split(' ')) c.move(fromUci(m)); if (moves.split(' ').length % 2) fail(id, 'line should end on the solver’s move'); } catch (e) { fail(id, e.message); }
+}
+
+// The offline list must name every script, or the app would open half-loaded without a connection.
+const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
+for (const dir of ['js', 'data']) {
+  for (const f of await readdir(new URL(`../${dir}`, import.meta.url), { recursive: true })) {
+    const path = `${dir}/${f.replaceAll('\\', '/')}`;
+    if (/\.(js|json)$/.test(f) && !sw.includes(`'${path}'`)) fail('sw.js', `${path} is missing from FILES`);
+  }
 }
 
 engine.quit();
